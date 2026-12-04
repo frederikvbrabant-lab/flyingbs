@@ -37,9 +37,9 @@ let me=null,tab='home',scanner=null,regMode=false;
 async function init(){
   const{data:{session}}=await sb.auth.getSession();
   if(!session)return login();
-  const{data}=await sb.from('profiles').select('*').eq('id',session.user.id).single();
+  const{data,error}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();
   me=data;
-  if(!me||!me.actief){await sb.auth.signOut();return login('Dit account is niet actief.')}
+  if(error||!me||!me.actief){await sb.auth.signOut();return login(error?'Profiel laden mislukt: '+error.message:!me?'Geen profiel gevonden voor dit account (is schema.sql uitgevoerd?).':'Dit account is niet actief.')}
   go(tab);
 }
 function login(msg=''){
