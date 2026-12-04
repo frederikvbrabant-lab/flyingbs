@@ -89,10 +89,13 @@ const P={
   return`<div class="card"><h2>Activiteiten</h2>${(data||[]).map(a=>`<div class="row"><span><b>${esc(a.naam)}</b><br><small>${TYPES[a.type]} · ${esc(a.locatie||'')} ${a.beginuur?a.beginuur.slice(0,5):''}</small></span><small>${fd(a.datum)}</small></div>`).join('')||'<p class="mut">Geen activiteiten.</p>'}</div>`},
  async prof(){return`<div class="card"><h2>Profiel</h2><input id="pn" value="${esc(me.naam)}"><input id="pt" placeholder="Telefoon" value="${esc(me.telefoon||'')}">
   <button onclick="saveProf()">Opslaan</button><button class="alt" onclick="sb.auth.signOut().then(()=>init())">Afmelden</button></div>`},
- async scan(){const{data}=await sb.from('activiteiten').select('id,naam,datum').order('datum',{ascending:false}).limit(20);
+ async scan(){const[{data},{data:leden}]=await Promise.all([sb.from('activiteiten').select('id,naam,datum').order('datum',{ascending:false}).limit(20),sb.from('profiles').select('id,naam').eq('actief',true).order('naam')]);
   if(!(data||[]).length)return`<div class="card"><h2>QR-scanner</h2><p>Er is nog geen activiteit om aanwezigheden voor te registreren.</p><button onclick="go('beheer')">Eerst een activiteit aanmaken</button></div>`;
   return`<div class="card"><h2>QR-scanner</h2><select id="sa">${(data||[]).map(a=>`<option value="${a.id}">${esc(a.naam)} (${fd(a.datum)})</option>`).join('')}</select>
-  <button onclick="startScan()">Scanner starten</button><button class="alt" onclick="zelf()">Mezelf registreren</button><div id="rd" style="margin-top:8px"></div><div id="sr"></div></div>`},
+  <button onclick="startScan()">Scanner starten</button><button class="alt" onclick="zelf()">Mezelf registreren</button><div id="rd" style="margin-top:8px"></div><div id="sr"></div></div>
+  <div class="card"><h2>Lid zonder gsm</h2><p class="mut">Voegt het lid toe aan de activiteit die hierboven gekozen is.</p>
+  <select id="sl">${(leden||[]).map(l=>`<option value="${l.id}">${esc(l.naam)}</option>`).join('')}</select>
+  <button class="alt" onclick="handmatig()">Aanwezigheid toevoegen</button><div id="hr"></div></div>`},
  async stat(){const y=window.sj||new Date().getFullYear();
   const{data:s,error}=await sb.rpc('club_statistieken',{p_jaar:y});
   if(error)return`<div class="card"><p class="mut">Statistieken niet beschikbaar: ${esc(error.message)}. Voer stap2-statistieken.sql uit in Supabase.</p></div>`;
@@ -134,6 +137,15 @@ async function registreer(token){
   const{data,error}=await sb.rpc('scan_aanwezigheid',{p_token:token,p_activiteit:sa.value});
   const s=error?'fout':data.status;navigator.vibrate&&navigator.vibrate(s==='ok'?80:[80,60,80]);
   sr.innerHTML=`<div class="res ${s==='onbekend'?'fout':s}">${s==='ok'?'✅ '+esc(data.naam)+' geregistreerd':s==='dubbel'?'⚠️ '+esc(data.naam)+' was al geregistreerd':s==='onbekend'?'❌ Onbekende of inactieve QR-code':'❌ '+esc(error.message)}</div>`+sr.innerHTML;
+}
+async function handmatig(){
+  const toon=(k,t)=>hr.innerHTML=`<div class="res ${k}">${t}</div>`+hr.innerHTML;
+  if(!sa.value||!sl.value)return toon('fout','❌ Kies een activiteit en een lid.');
+  const naam=esc(sl.options[sl.selectedIndex].text);
+  const{error}=await sb.from('aanwezigheden').insert({profiel_id:sl.value,activiteit_id:sa.value,gescand_door:me.id});
+  if(!error)toon('ok','✅ '+naam+' handmatig toegevoegd');
+  else if(error.code==='23505')toon('dubbel','⚠️ '+naam+' was al geregistreerd');
+  else toon('fout','❌ '+esc(error.message));
 }
 function zelf(){if(!sa.value){sr.innerHTML='<div class="res fout">❌ Kies eerst een activiteit.</div>'+sr.innerHTML;return}registreer(me.qr_token)}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
