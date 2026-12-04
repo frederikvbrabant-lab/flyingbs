@@ -90,8 +90,9 @@ const P={
  async prof(){return`<div class="card"><h2>Profiel</h2><input id="pn" value="${esc(me.naam)}"><input id="pt" placeholder="Telefoon" value="${esc(me.telefoon||'')}">
   <button onclick="saveProf()">Opslaan</button><button class="alt" onclick="sb.auth.signOut().then(()=>init())">Afmelden</button></div>`},
  async scan(){const{data}=await sb.from('activiteiten').select('id,naam,datum').order('datum',{ascending:false}).limit(20);
+  if(!(data||[]).length)return`<div class="card"><h2>QR-scanner</h2><p>Er is nog geen activiteit om aanwezigheden voor te registreren.</p><button onclick="go('beheer')">Eerst een activiteit aanmaken</button></div>`;
   return`<div class="card"><h2>QR-scanner</h2><select id="sa">${(data||[]).map(a=>`<option value="${a.id}">${esc(a.naam)} (${fd(a.datum)})</option>`).join('')}</select>
-  <button onclick="startScan()">Scanner starten</button><div id="rd" style="margin-top:8px"></div><div id="sr"></div></div>`},
+  <button onclick="startScan()">Scanner starten</button><button class="alt" onclick="zelf()">Mezelf registreren</button><div id="rd" style="margin-top:8px"></div><div id="sr"></div></div>`},
  async stat(){const y=window.sj||new Date().getFullYear();
   const{data:s,error}=await sb.rpc('club_statistieken',{p_jaar:y});
   if(error)return`<div class="card"><p class="mut">Statistieken niet beschikbaar: ${esc(error.message)}. Voer stap2-statistieken.sql uit in Supabase.</p></div>`;
@@ -121,12 +122,20 @@ let last='',lastT=0;
 async function startScan(){
   scanner=new Html5Qrcode('rd');
   await scanner.start({facingMode:'environment'},{fps:10,qrbox:240},async txt=>{
+    txt=String(txt).trim();
     if(txt===last&&Date.now()-lastT<4000)return;last=txt;lastT=Date.now();
-    const{data,error}=await sb.rpc('scan_aanwezigheid',{p_token:txt,p_activiteit:sa.value});
-    const s=error?'fout':data.status;navigator.vibrate&&navigator.vibrate(s==='ok'?80:[80,60,80]);
-    sr.innerHTML=`<div class="res ${s==='onbekend'?'fout':s}">${s==='ok'?'✅ '+esc(data.naam)+' geregistreerd':s==='dubbel'?'⚠️ '+esc(data.naam)+' was al geregistreerd':s==='onbekend'?'❌ Onbekende of inactieve QR-code':'❌ '+esc(error.message)}</div>`+sr.innerHTML;
+    const fout=m=>sr.innerHTML=`<div class="res fout">❌ ${esc(m)}</div>`+sr.innerHTML;
+    if(!sa.value)return fout('Kies eerst een activiteit.');
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(txt))return fout('Dit is geen QR-code van The Flying B’s. Laat het lid de code uit het tabblad "Mijn QR" tonen.');
+    await registreer(txt);
   }).catch(e=>sr.innerHTML=`<div class="res fout">Camera niet beschikbaar: ${esc(e)}</div>`);
 }
+async function registreer(token){
+  const{data,error}=await sb.rpc('scan_aanwezigheid',{p_token:token,p_activiteit:sa.value});
+  const s=error?'fout':data.status;navigator.vibrate&&navigator.vibrate(s==='ok'?80:[80,60,80]);
+  sr.innerHTML=`<div class="res ${s==='onbekend'?'fout':s}">${s==='ok'?'✅ '+esc(data.naam)+' geregistreerd':s==='dubbel'?'⚠️ '+esc(data.naam)+' was al geregistreerd':s==='onbekend'?'❌ Onbekende of inactieve QR-code':'❌ '+esc(error.message)}</div>`+sr.innerHTML;
+}
+function zelf(){if(!sa.value){sr.innerHTML='<div class="res fout">❌ Kies eerst een activiteit.</div>'+sr.innerHTML;return}registreer(me.qr_token)}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 init();
 </script></body></html>
